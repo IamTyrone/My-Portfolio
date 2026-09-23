@@ -445,7 +445,7 @@ export const projects: Project[] = [
     tags: ["React", "Typescript", "Supabase", "Vercel"],
     category: "fullstack",
     github: "#",
-    demo: "https://www.fifeavenuepartners.vc/",
+    demo: "#",
     featured: false,
   },
   {
