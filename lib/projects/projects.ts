@@ -47,10 +47,32 @@ export const projects: Project[] = [
     featured: true,
   },
   {
+    id: "37",
+    title: "Glitch",
+    summary:
+      "A MetaTrader 5 cloud platform that gives a trader with a phone and a hunch the risk desk of a hedge fund. Real terminals in the cloud, an AI that argues against your trade before it sizes it, bots, backtests, copy trading and a public API. 991 commits and about 172,000 lines of Go in seventeen days, which I do not recommend.",
+    tags: [
+      "Golang",
+      "Kubernetes",
+      "TypeScript",
+      "React",
+      "PostgreSQL",
+      "Claude",
+      "MCP",
+      "Python",
+      "Paystack",
+      "Hetzner",
+    ],
+    category: "architecture",
+    github: "#",
+    demo: "https://www.glitchmarkets.com/",
+    featured: true,
+  },
+  {
     id: "7",
     title: "The ZFA ERP",
     summary:
-      "The lifeblood of the largest Forex Trading institution in Zimbabwe. A public site, a client portal, a twenty seven section admin console, a learning platform with its own video and transcription pipeline, a bill payments service wired into ZB Bank, and a signals app on iOS and Android.",
+      "The lifeblood of the largest Forex Trading institution in Zimbabwe, now past ten thousand users. A public site, a client portal, a twenty seven section admin console, a learning platform with its own video and transcription pipeline, a bill payments service wired into ZB Bank, and a signals app on iOS and Android.",
     tags: [
       "NestJS",
       "Next.js",
