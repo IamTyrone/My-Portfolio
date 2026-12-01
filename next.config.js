@@ -1,7 +1,9 @@
 // next.config.js
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // ...other config...
+  // A self-contained server (.next/standalone) for the Docker image that runs
+  // on the dryback server. See deploy/README.md.
+  output: "standalone",
   images: {
     remotePatterns: [
       {

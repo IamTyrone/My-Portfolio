@@ -1,0 +1,61 @@
+# Swarm stack "portfolio" on the dryback server. The deploy workflow sends
+# this file with every release; the server's deploy script runs
+#   IMAGE=portfolio:<sha> docker stack deploy -c stack.yml portfolio
+# See deploy/README.md.
+version: "3.8"
+
+services:
+  web:
+    image: ${IMAGE:?set IMAGE to the image tag to deploy}
+    # OPENAI_* for the chat. Written by the deploy script next to this file
+    # (mode 600) from the GitHub Production environment.
+    env_file:
+      - site.env
+    environment:
+      # Swarm sets HOSTNAME to the container id; Next must listen on all interfaces.
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    ports:
+      # nginx on the host proxies voldermort.co.zw here. The edge firewall
+      # keeps 3300 off the internet (install-root.sh adds it).
+      - target: 3000
+        published: 3300
+        protocol: tcp
+        mode: ingress
+    volumes:
+      - next_cache:/app/.next/cache
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 20s
+    deploy:
+      replicas: 2
+      # A new task must pass its healthcheck before an old one stops, so a
+      # deploy never drops the site. A task that never gets healthy rolls the
+      # whole service back to the previous image.
+      update_config:
+        parallelism: 1
+        delay: 5s
+        order: start-first
+        failure_action: rollback
+        monitor: 30s
+        max_failure_ratio: 0
+      rollback_config:
+        parallelism: 1
+        order: start-first
+      # "any", not "on-failure": a clean exit at reboot must come back too.
+      restart_policy:
+        condition: any
+        delay: 5s
+      resources:
+        # Two vCPUs shared with the ZFA, Glitch and SheTradesFX APIs. A
+        # portfolio gets the smallest slice on the box.
+        limits:
+          cpus: "0.5"
+          memory: 384M
+
+volumes:
+  next_cache:

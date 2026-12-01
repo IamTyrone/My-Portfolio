@@ -1,0 +1,171 @@
+name: Deploy portfolio (own server)
+
+# Builds the site image on a GitHub-hosted runner, proves it works, then ships
+# it to the dryback server over a deploy-only SSH key. The server swaps it in
+# with no downtime and rolls back on its own if the new version is not
+# healthy. Runbook: deploy/README.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      redeploy_sha:
+        description: "Put back an earlier release (full 40-char commit SHA still on the server). Leave empty to build and deploy main."
+        required: false
+        default: ""
+
+# One deploy at a time; a newer push waits for the running one, never cancels it.
+concurrency:
+  group: deploy-portfolio
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  APP: site
+  IMAGE_REPO: portfolio
+
+jobs:
+  deploy:
+    name: Build, check and deploy
+    runs-on: ubuntu-24.04
+    environment: Production
+    timeout-minutes: 30
+
+    steps:
+      - name: Check the deploy settings
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          HAS_KEY: ${{ secrets.DEPLOY_SSH_KEY != '' }}
+          HAS_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS != '' }}
+          HAS_OPENAI: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for v in DEPLOY_HOST DEPLOY_USER; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          [ "$HAS_KEY" = true ] || missing="$missing DEPLOY_SSH_KEY"
+          [ "$HAS_HOSTS" = true ] || missing="$missing DEPLOY_KNOWN_HOSTS"
+          [ -z "$missing" ] || { echo "::error::Set these in the Production environment:$missing"; exit 1; }
+          [ "$HAS_OPENAI" = true ] || echo "::warning::OPENAI_API_KEY is not set, so Nagini will answer in mock mode"
+
+      - name: Checkout
+        if: inputs.redeploy_sha == ''
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        if: inputs.redeploy_sha == ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # next.config.js still ignores type errors during the build, so check
+      # them here instead.
+      - name: Typecheck
+        if: inputs.redeploy_sha == ''
+        run: |
+          npm ci --no-audit --no-fund
+          npx tsc --noEmit
+
+      - name: Build image
+        if: inputs.redeploy_sha == ''
+        run: |
+          docker buildx build --load \
+            --build-arg BUILD_SHA='${{ github.sha }}' \
+            -t "$IMAGE_REPO:${{ github.sha }}" .
+
+      # The same checks the server repeats, run here first so a broken image
+      # never leaves GitHub.
+      - name: Smoke test the image
+        if: inputs.redeploy_sha == ''
+        run: |
+          set -euo pipefail
+          docker run -d --name smoke -p 3000:3000 "$IMAGE_REPO:${{ github.sha }}"
+          trap 'docker logs smoke | tail -50; docker rm -f smoke >/dev/null' EXIT
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:3000/api/health 2>/dev/null | grep -q '"sha":"${{ github.sha }}"' && break
+            [ "$i" = 60 ] && { echo "::error::health never answered with this commit"; exit 1; }
+            sleep 1
+          done
+          check() { # path expected-status content-type-substring
+            read -r code type < <(curl -s -o /dev/null -w '%{http_code} %{content_type}\n' "http://127.0.0.1:3000$1")
+            echo "$1 -> $code $type"
+            [ "$code" = "$2" ] || { echo "::error::$1 returned $code, expected $2"; exit 1; }
+            case "$type" in *"$3"*) ;; *) echo "::error::$1 served $type, expected $3"; exit 1;; esac
+          }
+          check / 200 text/html
+          check /about 200 text/html
+          check /projects 200 text/html
+          check /blog 200 text/html
+          check /education 200 text/html
+          check /nope-404 404 text/html
+          # A blog post, so the markdown made it into the image.
+          post=$(curl -s http://127.0.0.1:3000/blog | grep -oE 'href="/blog/[a-z0-9-]+"' | sed -n 's/href="//;s/"$//;1p')
+          [ -n "$post" ] || { echo "::error::no blog post linked from /blog"; exit 1; }
+          check "$post" 200 text/html
+          asset=$(curl -s http://127.0.0.1:3000/ | grep -oE '/_next/static/[^"]+\.js' | sed -n 1p)
+          [ -n "$asset" ] || { echo "::error::no /_next/static script found on /"; exit 1; }
+          check "$asset" 200 javascript
+          # No key in the smoke container, so the chat must answer in mock mode.
+          curl -fsS -X POST -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:3000' \
+            -d '{"message":"hello"}' \
+            http://127.0.0.1:3000/api/chat | grep -q '"mock":true' \
+            || { echo "::error::/api/chat did not answer"; exit 1; }
+          echo "✓ image serves every checked route"
+
+      - name: Package release
+        if: inputs.redeploy_sha == ''
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          OPENAI_MAX_TOKENS: ${{ vars.OPENAI_MAX_TOKENS }}
+          OPENAI_TEMPERATURE: ${{ vars.OPENAI_TEMPERATURE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/release"
+          docker save "$IMAGE_REPO:${{ github.sha }}" -o "$RUNNER_TEMP/release/image.tar"
+          cp deploy/stack.yml "$RUNNER_TEMP/release/stack.yml"
+          # Runtime settings for the chat. Empty ones are left out so the
+          # code's own defaults apply.
+          : > "$RUNNER_TEMP/release/site.env"
+          for v in OPENAI_API_KEY OPENAI_MODEL OPENAI_MAX_TOKENS OPENAI_TEMPERATURE; do
+            [ -n "${!v}" ] && printf '%s=%s\n' "$v" "${!v}" >> "$RUNNER_TEMP/release/site.env"
+          done
+          ls -la "$RUNNER_TEMP/release"
+
+      - name: Prepare SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+
+      # The key can only run the server's deploy script (a forced command in
+      # authorized_keys), which loads the image, rolls it out start-first and
+      # exits non-zero unless the new commit is live and healthy.
+      - name: Deploy
+        env:
+          REDEPLOY_SHA: ${{ inputs.redeploy_sha }}
+          TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+        run: |
+          set -euo pipefail
+          SSH="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 $TARGET"
+          if [ -n "$REDEPLOY_SHA" ]; then
+            [[ "$REDEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::redeploy_sha must be a full 40-character commit SHA"; exit 1; }
+            $SSH "redeploy $APP $REDEPLOY_SHA"
+          else
+            tar -C "$RUNNER_TEMP/release" -czf - image.tar stack.yml site.env | $SSH "deploy $APP ${{ github.sha }}"
+          fi
+
+      - name: Clean up
+        if: always()
+        run: rm -rf ~/.ssh/deploy_key "$RUNNER_TEMP/release"

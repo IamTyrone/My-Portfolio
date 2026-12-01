@@ -1,0 +1,14 @@
+# Never let local secrets or build output into the image.
+.env
+.env*
+!.env.example
+.git
+.github
+.next
+node_modules
+deploy
+.agents
+.bolt
+.windsurf
+*.tsbuildinfo
+npm-debug.log*
