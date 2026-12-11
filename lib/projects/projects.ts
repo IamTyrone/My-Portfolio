@@ -43,7 +43,7 @@ export const projects: Project[] = [
     ],
     category: "fullstack",
     github: "#",
-    demo: "https://vantagepoint.drybacktechnology.co.zw/",
+    demo: "https://vantagepoint.co.zw/",
     featured: true,
   },
   {
@@ -107,7 +107,7 @@ export const projects: Project[] = [
     ],
     category: "fullstack",
     github: "#",
-    demo: "https://safihelp.com",
+    demo: "#",
     featured: true,
   },
   {
@@ -175,7 +175,7 @@ export const projects: Project[] = [
     ],
     category: "fullstack",
     github: "#",
-    demo: "https://www.melomoney.co.za/",
+    demo: "#",
     featured: false,
   },
   {
@@ -300,7 +300,7 @@ export const projects: Project[] = [
     tags: ["Django", "Neo4j", "Redis", "Python", "Typescript", "AWS", "EC2"],
     category: "fullstack",
     github: "#",
-    demo: "https://vimbisopay.africa/",
+    demo: "#",
     featured: false,
   },
   {
@@ -506,7 +506,7 @@ export const projects: Project[] = [
     ],
     category: "fullstack",
     github: "#",
-    demo: "https://unbreaks.com/",
+    demo: "#",
     featured: false,
   },
   {
