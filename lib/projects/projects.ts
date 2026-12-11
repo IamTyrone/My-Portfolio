@@ -43,7 +43,7 @@ export const projects: Project[] = [
     ],
     category: "fullstack",
     github: "#",
-    demo: "https://vantagepoint.drybacktechnology.com/",
+    demo: "https://vantagepoint.drybacktechnology.co.zw/",
     featured: true,
   },
   {
@@ -269,7 +269,7 @@ export const projects: Project[] = [
     ],
     category: "fullstack",
     github: "https://github.com/IamTyrone/Kraven-The-Hunter.git",
-    demo: "https://kraven-the-hunter.vercel.app/",
+    demo: "https://kraven-the-hunter.voldermort.co.zw/",
     featured: true,
   },
   {
